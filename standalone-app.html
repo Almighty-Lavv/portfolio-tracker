@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0F172A">
+<title>Portfolio Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0F172A;color:#E2E8F0;min-height:100vh;-webkit-tap-highlight-color:transparent}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#1E293B}
+::-webkit-scrollbar-thumb{background:#475569;border-radius:3px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useCallback}=React;
+const TIERS={CORE:"#3B82F6",THEMATIC:"#8B5CF6",CONVICTION:"#F59E0B",SATELLITE:"#10B981",DIVERSIFIER:"#EC4899",CASH:"#6B7280"};
+const DEFAULT=[
+{tier:"CORE",ticker:"VUG",target:16,shares:30,price:469.16,cost:0},
+{tier:"CORE",ticker:"VXUS",target:10,shares:29,price:83.96,cost:0},
+{tier:"THEMATIC",ticker:"SMH",target:8,shares:15,price:427.20,cost:0},
+{tier:"CONVICTION",ticker:"NVDA",target:8,shares:0,price:131.00,cost:0},
+{tier:"CONVICTION",ticker:"AVGO",target:7,shares:5,price:334.32,cost:0},
+{tier:"CONVICTION",ticker:"META",target:7,shares:2,price:649.85,cost:0},
+{tier:"CONVICTION",ticker:"CRWD",target:7,shares:10,price:354.17,cost:469.70},
+{tier:"CONVICTION",ticker:"GOOGL",target:5,shares:0,price:185.00,cost:0},
+{tier:"CONVICTION",ticker:"MSFT",target:5,shares:6,price:396.10,cost:0},
+{tier:"CONVICTION",ticker:"AMZN",target:4,shares:0,price:213.00,cost:0},
+{tier:"SATELLITE",ticker:"PANW",target:3,shares:0,price:148.00,cost:0},
+{tier:"SATELLITE",ticker:"RBRK",target:3,shares:15,price:51.44,cost:0},
+{tier:"DIVERSIFIER",ticker:"HODL",target:5,shares:0,price:38.00,cost:0},
+{tier:"DIVERSIFIER",ticker:"XLV",target:3,shares:0,price:148.00,cost:0},
+{tier:"DIVERSIFIER",ticker:"URA",target:3,shares:0,price:53.00,cost:0},
+{tier:"DIVERSIFIER",ticker:"IBKR",target:3,shares:3.16,price:72.49,cost:0},
+{tier:"CASH",ticker:"CASH",target:3,shares:1,price:1590,cost:0},
+];
+const KEY="pf-tracker-v3";
+const load=()=>{try{const d=localStorage.getItem(KEY);return d?JSON.parse(d):null}catch(e){return null}};
+const persist=(d)=>{try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}};
+
+function App(){
+const[holdings,setHoldings]=useState(()=>load()||DEFAULT);
+const[tab,setTab]=useState("dashboard");
+const[inflow,setInflow]=useState(9000);
+const[editing,setEditing]=useState(null);
+const[editVal,setEditVal]=useState("");
+const[showAdd,setShowAdd]=useState(false);
+const[newTicker,setNewTicker]=useState("");
+const[newTier,setNewTier]=useState("CONVICTION");
+const[newTarget,setNewTarget]=useState(3);
+
+const update=(i,field,val)=>{const n=[...holdings];n[i]={...n[i],[field]:parseFloat(val)||0};setHoldings(n);persist(n)};
+const totalVal=holdings.reduce((s,h)=>s+h.shares*h.price,0);
+const sorted=holdings.map((h,i)=>{
+const val=h.shares*h.price;const actual=totalVal>0?(val/totalVal)*100:0;const drift=actual-h.target;
+const targetVal=(h.target/100)*totalVal;const diff=targetVal-val;
+const pnl=h.cost>0&&h.shares>0?(h.price-h.cost)*h.shares:null;
+const pnlPct=h.cost>0?((h.price-h.cost)/h.cost)*100:null;
+return{...h,i,val,actual,drift,targetVal,diff,pnl,pnlPct}});
+const mostUW=[...sorted].filter(h=>h.ticker!=="CASH").sort((a,b)=>a.drift-b.drift);
+const dep=mostUW[0];
+const startEdit=(i,f,c)=>{setEditing(`${i}-${f}`);setEditVal(String(c))};
+const commitEdit=(i,f)=>{update(i,f,editVal);setEditing(null)};
+const addPosition=()=>{if(!newTicker)return;const n=[...holdings,{tier:newTier,ticker:newTicker.toUpperCase(),target:newTarget,shares:0,price:0,cost:0}];setHoldings(n);persist(n);setNewTicker("");setShowAdd(false)};
+const removePosition=(i)=>{if(!confirm(`Remove ${holdings[i].ticker}?`))return;const n=holdings.filter((_,idx)=>idx!==i);setHoldings(n);persist(n)};
+const resetAll=()=>{if(!confirm("Reset to default? This erases all changes."))return;setHoldings(DEFAULT);persist(DEFAULT)};
+
+const Cell=({i,field,val,prefix,isMoney})=>{
+const key=`${i}-${field}`;const isEd=editing===key;
+return isEd?(
+<input value={editVal} onChange={e=>setEditVal(e.target.value)}
+onBlur={()=>commitEdit(i,field)} onKeyDown={e=>e.key==="Enter"&&commitEdit(i,field)}
+autoFocus type="number" style={{width:75,background:"#334155",border:"1px solid #3B82F6",borderRadius:4,color:"#F8FAFC",padding:"4px 6px",fontSize:13,textAlign:"right"}}/>
+):(
+<span onClick={()=>startEdit(i,field,val)} style={{cursor:"pointer",borderBottom:"1px dashed #475569",padding:"1px 4px",display:"inline-block",minWidth:50,textAlign:"right"}}>
+{prefix}{typeof val==="number"?val.toLocaleString(undefined,{minimumFractionDigits:isMoney?2:0,maximumFractionDigits:isMoney?2:2}):val}
+</span>)};
+
+const totalPnl=sorted.filter(h=>h.pnl!==null).reduce((s,h)=>s+h.pnl,0);
+const tabs=[{id:"dashboard",l:"📊"},{id:"edit",l:"✏️"},{id:"rebalance",l:"🎯"},{id:"pnl",l:"💰"}];
+const p="12px";
+
+return(
+<div style={{maxWidth:900,margin:"0 auto",padding:p}}>
+<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+<h1 style={{fontSize:20,fontWeight:800,color:"#F8FAFC"}}>Portfolio Tracker</h1>
+<div style={{display:"flex",gap:6}}>
+<button onClick={()=>setShowAdd(!showAdd)} style={{fontSize:11,background:"#10B981",border:"none",color:"#FFF",padding:"4px 10px",borderRadius:4,cursor:"pointer",fontWeight:700}}>+ Add</button>
+<button onClick={resetAll} style={{fontSize:11,background:"#1E293B",border:"1px solid #334155",color:"#94A3B8",padding:"4px 10px",borderRadius:4,cursor:"pointer"}}>Reset</button>
+</div>
+</div>
+
+{showAdd&&(
+<div style={{background:"#1E293B",borderRadius:8,padding:12,marginBottom:10,display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+<input placeholder="Ticker" value={newTicker} onChange={e=>setNewTicker(e.target.value)} style={{width:80,background:"#334155",border:"1px solid #475569",borderRadius:4,color:"#F8FAFC",padding:"6px 8px",fontSize:13}}/>
+<select value={newTier} onChange={e=>setNewTier(e.target.value)} style={{background:"#334155",border:"1px solid #475569",borderRadius:4,color:"#F8FAFC",padding:"6px 8px",fontSize:13}}>
+{Object.keys(TIERS).map(t=><option key={t} value={t}>{t}</option>)}
+</select>
+<input type="number" placeholder="Target %" value={newTarget} onChange={e=>setNewTarget(parseFloat(e.target.value)||0)} style={{width:60,background:"#334155",border:"1px solid #475569",borderRadius:4,color:"#F8FAFC",padding:"6px 8px",fontSize:13,textAlign:"right"}}/>
+<button onClick={addPosition} style={{background:"#3B82F6",border:"none",color:"#FFF",padding:"6px 14px",borderRadius:4,cursor:"pointer",fontWeight:700,fontSize:13}}>Add</button>
+</div>
+)}
+
+<div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:8,marginBottom:10}}>
+<div style={{background:"#1E293B",borderRadius:8,padding:"10px 12px"}}>
+<div style={{fontSize:10,color:"#94A3B8"}}>Total Value</div>
+<div style={{fontSize:18,fontWeight:800,color:"#10B981"}}>${totalVal.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+</div>
+<div style={{background:"#1E293B",borderRadius:8,padding:"10px 12px"}}>
+<div style={{fontSize:10,color:"#94A3B8"}}>Total P&L</div>
+<div style={{fontSize:18,fontWeight:800,color:totalPnl>=0?"#10B981":"#EF4444"}}>{totalPnl>=0?"+":""}${totalPnl.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+</div>
+<div style={{background:"#1E293B",borderRadius:8,padding:"10px 12px"}}>
+<div style={{fontSize:10,color:"#94A3B8"}}>Most Underweight</div>
+<div style={{fontSize:16,fontWeight:800,color:"#EF4444"}}>{dep?.ticker} ({dep?.drift?.toFixed(1)}%)</div>
+</div>
+<div style={{background:"#1E293B",borderRadius:8,padding:"10px 12px"}}>
+<div style={{fontSize:10,color:"#94A3B8"}}>Deploy Inflow To</div>
+<div style={{fontSize:16,fontWeight:800,color:"#3B82F6"}}>→ {dep?.ticker}</div>
+</div>
+</div>
+
+<div style={{display:"flex",gap:4,marginBottom:10}}>
+{tabs.map(t=>(
+<button key={t.id} onClick={()=>setTab(t.id)} style={{
+flex:1,padding:"10px 0",borderRadius:6,border:"none",cursor:"pointer",
+fontWeight:700,fontSize:16,
+background:tab===t.id?"#3B82F6":"#1E293B",
+color:tab===t.id?"#FFF":"#94A3B8",
+}}>{t.l}</button>
+))}
+</div>
+
+{tab==="dashboard"&&(
+<div style={{overflowX:"auto"}}>
+<div style={{background:"#1E293B",borderRadius:8,minWidth:600}}>
+{sorted.map((h,idx)=>{
+const barW=Math.min(Math.max(h.actual,0),50)*2;
+const targetW=Math.min(h.target,50)*2;
+return(
+<div key={idx} style={{padding:"10px 12px",borderBottom:"1px solid #334155",display:"flex",alignItems:"center",gap:8}}>
+<div style={{width:50}}>
+<div style={{fontWeight:700,fontSize:14,color:"#F8FAFC"}}>{h.ticker}</div>
+<div style={{fontSize:9,color:TIERS[h.tier],fontWeight:600}}>{h.tier}</div>
+</div>
+<div style={{flex:1}}>
+<div style={{height:8,background:"#334155",borderRadius:4,position:"relative",overflow:"visible"}}>
+<div style={{width:`${barW}%`,height:"100%",background:TIERS[h.tier],borderRadius:4,transition:"width 0.3s"}}/>
+<div style={{position:"absolute",left:`${targetW}%`,top:-2,width:2,height:12,background:"#F8FAFC55"}}/>
+</div>
+</div>
+<div style={{textAlign:"right",minWidth:110}}>
+<div style={{fontSize:13,fontWeight:600,color:"#F8FAFC"}}>${h.val.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+<div style={{fontSize:10,color:h.drift>2?"#F59E0B":h.drift<-2?"#EF4444":"#10B981"}}>
+{h.actual.toFixed(1)}% / {h.target}% ({h.drift>0?"+":""}{h.drift.toFixed(1)}%)
+</div>
+</div>
+</div>)})}
+</div>
+
+<div style={{marginTop:10,background:"#1E293B",borderRadius:8,padding:12}}>
+<div style={{fontSize:11,fontWeight:700,color:"#F8FAFC",marginBottom:8}}>Tier Breakdown</div>
+{Object.keys(TIERS).map(tier=>{
+const th=sorted.filter(h=>h.tier===tier);
+const ta=th.reduce((s,h)=>s+h.actual,0);
+const tt=th.reduce((s,h)=>s+h.target,0);
+return(
+<div key={tier} style={{marginBottom:6}}>
+<div style={{display:"flex",justifyContent:"space-between",fontSize:10,marginBottom:2}}>
+<span style={{color:TIERS[tier],fontWeight:600}}>{tier}</span>
+<span style={{color:"#94A3B8"}}>{ta.toFixed(1)}% / {tt}%</span>
+</div>
+<div style={{height:5,background:"#334155",borderRadius:3,overflow:"hidden"}}>
+<div style={{width:`${Math.min(ta,100)}%`,height:"100%",background:TIERS[tier],borderRadius:3}}/>
+</div>
+</div>)})}
+</div>
+</div>
+)}
+
+{tab==="edit"&&(
+<div style={{overflowX:"auto"}}>
+<div style={{background:"#1E293B",borderRadius:8,padding:"8px 0",minWidth:500}}>
+<div style={{padding:"6px 12px",fontSize:10,color:"#94A3B8",borderBottom:"1px solid #334155"}}>Tap any number to edit • Changes auto-save to your browser</div>
+{sorted.map((h)=>(
+<div key={h.i} style={{padding:"8px 12px",borderBottom:"1px solid #334155",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+<div style={{fontWeight:700,color:"#F8FAFC",fontSize:14,minWidth:55}}>{h.ticker}</div>
+<div style={{display:"flex",gap:10,flex:1,flexWrap:"wrap",justifyContent:"flex-end",alignItems:"center"}}>
+<div style={{textAlign:"right"}}>
+<div style={{fontSize:9,color:"#64748B"}}>Shares</div>
+<Cell i={h.i} field="shares" val={h.shares} prefix=""/>
+</div>
+<div style={{textAlign:"right"}}>
+<div style={{fontSize:9,color:"#64748B"}}>Price</div>
+<Cell i={h.i} field="price" val={h.price} prefix="$" isMoney/>
+</div>
+<div style={{textAlign:"right"}}>
+<div style={{fontSize:9,color:"#64748B"}}>Cost</div>
+<Cell i={h.i} field="cost" val={h.cost} prefix="$" isMoney/>
+</div>
+<div style={{textAlign:"right"}}>
+<div style={{fontSize:9,color:"#64748B"}}>Target</div>
+<Cell i={h.i} field="target" val={h.target} prefix=""/>%
+</div>
+<div style={{fontWeight:600,color:"#F8FAFC",fontSize:13,minWidth:65,textAlign:"right"}}>${h.val.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+<button onClick={()=>removePosition(h.i)} style={{background:"none",border:"none",color:"#EF444466",cursor:"pointer",fontSize:14,padding:"2px 4px"}}>✕</button>
+</div>
+</div>
+))}
+</div>
+</div>
+)}
+
+{tab==="rebalance"&&(
+<div>
+<div style={{background:"#1E293B",borderRadius:8,padding:12,marginBottom:10}}>
+<div style={{display:"flex",alignItems:"center",gap:8}}>
+<label style={{fontSize:12,color:"#94A3B8",fontWeight:600}}>Monthly Inflow ($):</label>
+<input type="number" value={inflow} onChange={e=>setInflow(parseFloat(e.target.value)||0)} style={{width:100,background:"#334155",border:"1px solid #475569",borderRadius:4,color:"#F8FAFC",padding:"6px 8px",fontSize:14,textAlign:"right"}}/>
+</div>
+</div>
+{mostUW.map((h,idx)=>{
+const needed=Math.max(0,h.diff);const stb=needed>0?Math.floor(needed/h.price):0;const isT=idx===0;
+return(
+<div key={idx} style={{background:isT?"#10B98118":"#1E293B",borderRadius:8,padding:"10px 12px",marginBottom:4,borderLeft:isT?`3px solid #10B981`:"3px solid transparent"}}>
+<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+<div>
+<span style={{fontWeight:700,color:isT?"#10B981":"#F8FAFC",fontSize:14}}>{isT?"→ ":""}{h.ticker}</span>
+<span style={{fontSize:11,color:h.drift<-2?"#EF4444":"#94A3B8",marginLeft:8}}>{h.drift>0?"+":""}{h.drift.toFixed(1)}%</span>
+</div>
+<div style={{textAlign:"right"}}>
+{needed>0&&<div style={{fontSize:12,color:"#CBD5E1"}}>Need ${needed.toLocaleString(undefined,{maximumFractionDigits:0})} ({stb} shares)</div>}
+{isT&&<div style={{fontSize:11,fontWeight:700,color:"#10B981",marginTop:2}}>DEPLOY ${Math.min(inflow,needed).toLocaleString(undefined,{maximumFractionDigits:0})} HERE</div>}
+</div>
+</div>
+</div>)})}
+
+{dep&&dep.diff>0&&dep.diff<inflow&&mostUW[1]&&(
+<div style={{background:"#F59E0B11",border:"1px solid #F59E0B33",borderRadius:8,padding:12,marginTop:8}}>
+<p style={{fontSize:12,color:"#F59E0B",fontWeight:600,margin:0}}>
+💡 {dep.ticker} only needs ${dep.diff.toLocaleString(undefined,{maximumFractionDigits:0})}. Put remaining ${(inflow-dep.diff).toLocaleString(undefined,{maximumFractionDigits:0})} into {mostUW[1].ticker}.
+</p>
+</div>)}
+</div>
+)}
+
+{tab==="pnl"&&(
+<div>
+{sorted.filter(h=>h.shares>0).map((h,idx)=>(
+<div key={idx} style={{background:"#1E293B",borderRadius:8,padding:"10px 12px",marginBottom:4,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+<div>
+<div style={{fontWeight:700,color:"#F8FAFC",fontSize:14}}>{h.ticker}</div>
+<div style={{fontSize:11,color:"#94A3B8"}}>{h.shares} shares @ ${h.price.toFixed(2)}</div>
+{h.cost>0&&<div style={{fontSize:10,color:"#64748B"}}>Cost: ${h.cost.toFixed(2)}/share</div>}
+</div>
+<div style={{textAlign:"right"}}>
+<div style={{fontWeight:600,color:"#F8FAFC",fontSize:14}}>${h.val.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+{h.pnl!==null?(
+<div style={{fontSize:12,fontWeight:700,color:h.pnl>=0?"#10B981":"#EF4444"}}>
+{h.pnl>=0?"+":""}${h.pnl.toFixed(0)} ({h.pnlPct>=0?"+":""}{h.pnlPct.toFixed(1)}%)
+</div>
+):(<div style={{fontSize:11,color:"#475569"}}>Set cost basis</div>)}
+</div>
+</div>))}
+<div style={{background:"#334155",borderRadius:8,padding:"12px",marginTop:8,display:"flex",justifyContent:"space-between"}}>
+<span style={{fontWeight:700,color:"#F8FAFC"}}>Total</span>
+<div style={{textAlign:"right"}}>
+<div style={{fontWeight:800,color:"#F8FAFC",fontSize:16}}>${totalVal.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+<div style={{fontWeight:700,color:totalPnl>=0?"#10B981":"#EF4444",fontSize:13}}>{totalPnl>=0?"+":""}${totalPnl.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
+</div>
+</div>
+</div>
+)}
+
+<div style={{marginTop:14,textAlign:"center",fontSize:9,color:"#475569"}}>
+Data saved to localStorage • Works offline • Not financial advice
+</div>
+</div>);}
+
+ReactDOM.render(<App/>,document.getElementById("root"));
+</script>
+</body>
+</html>
